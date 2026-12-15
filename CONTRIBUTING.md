@@ -12,6 +12,9 @@ cd agent-recall-memory
 go install ./...
 ```
 
+That puts `memdb` in `~/go/bin` (`%USERPROFILE%\go\bin` on Windows). If you also have the npm version, whichever folder
+comes first on your PATH wins. `memdb version` says `dev` for a source build.
+
 ## Commands
 
 ```sh
@@ -29,6 +32,7 @@ The tests use a temp home folder, so they never touch your real `~/.claude/memdb
 - `embed.go`: the Ollama client and ranking.
 - `extract.go`: session files to stored text, and redaction.
 - `skills/`: the two Claude Code skills.
+- `npm/`: the npm package. `memdb.js` starts the right build, `build.mjs` makes all six.
 
 ## Rules
 
@@ -39,6 +43,21 @@ The tests use a temp home folder, so they never touch your real `~/.claude/memdb
 - **Changing the model, `repoBoost` or `queryPrefix`** needs `memdb eval` scores from before and after.
 - **`index --quiet` fails silently on purpose.** It runs at every session start. `memdb stats` shows the error.
 - **Reading another AI tool's history** is another function in `extract.go`, not a plugin system.
+
+## Releasing
+
+Don't run `npm publish` from this folder on Windows. Windows has no executable flag, so the package wouldn't start on
+macOS or Linux. CI builds the package and installs it on all three systems. Publish that file:
+
+1. Set the version in `package.json` and the date in `CHANGELOG.md`, then push to `main`.
+2. When CI is green, download the package and publish it:
+
+   ```sh
+   gh run download --name npm-package
+   npm publish agent-recall-memory-<version>.tgz
+   ```
+
+3. Tag it: `git tag v<version>` and `git push origin v<version>`.
 
 ## Pull requests
 

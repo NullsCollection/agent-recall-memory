@@ -1,5 +1,6 @@
 # memdb
 
+[![npm](https://img.shields.io/npm/v/agent-recall-memory)](https://www.npmjs.com/package/agent-recall-memory)
 [![CI](https://github.com/NullsCollection/agent-recall-memory/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NullsCollection/agent-recall-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-Skills-blue)](skills)
@@ -60,7 +61,7 @@ flowchart TB
 
 ## Setup
 
-You need Go 1.25+ and [Ollama](https://ollama.com) running.
+You need Node 18+ and [Ollama](https://ollama.com) running.
 
 **1. Get the model** (about 640 MB):
 
@@ -71,12 +72,11 @@ ollama pull qwen3-embedding:0.6b
 **2. Install memdb:**
 
 ```sh
-git clone https://github.com/NullsCollection/agent-recall-memory.git
-cd agent-recall-memory
-go install ./...
+npm install -g agent-recall-memory
 ```
 
-That puts `memdb` in `~/go/bin` (`%USERPROFILE%\go\bin` on Windows). Make sure that folder is on your PATH.
+The package is called `agent-recall-memory`, the command is `memdb`. It has builds for Windows, macOS and Linux
+(x64 and arm64). To build it yourself with Go instead, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 **3. Index your history.** The first run can take a few minutes:
 
@@ -85,11 +85,11 @@ memdb index
 memdb stats
 ```
 
-**4. Add the skills to Claude Code**, from the repo folder (use Git Bash on Windows):
+**4. Add the skills to Claude Code** (use Git Bash on Windows):
 
 ```sh
 mkdir -p ~/.claude/skills
-cp -r skills/* ~/.claude/skills/
+cp -r "$(npm root -g)/agent-recall-memory/skills/"* ~/.claude/skills/
 ```
 
 | Skill | When it runs |
@@ -139,6 +139,7 @@ indexing to finish.
 | `memdb stats` | Shows what's stored, and warns when indexing stopped working |
 | `memdb reindex` | Re-embeds the stored text after a model change |
 | `memdb eval` | Scores search against your own questions |
+| `memdb version` | Prints the version |
 
 Good to know:
 

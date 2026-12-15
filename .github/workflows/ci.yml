@@ -40,12 +40,53 @@ jobs:
       # No Ollama needed: the tests cover extraction, redaction, the store and ranking.
       - run: go test ./...
 
-      - name: Build for every platform
-        if: matrix.os == 'ubuntu-latest'
-        env:
-          CGO_ENABLED: 0
+  # The npm package has to be built here, not on Windows: see npm/check-publish.mjs.
+  package:
+    name: npm package
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - run: npm pack
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: npm-package
+          path: "*.tgz"
+          if-no-files-found: error
+
+  install:
+    name: install on ${{ matrix.os }}
+    needs: package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm-package
+
+      # stats creates the database, so this also proves SQLite works in the packaged build.
+      - name: Install and run
+        shell: bash
         run: |
-          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-            echo "$target"
-            GOOS="${target%/*}" GOARCH="${target#*/}" go build -o /dev/null .
-          done
+          npm install -g ./agent-recall-memory-*.tgz
+          memdb version
+          memdb stats

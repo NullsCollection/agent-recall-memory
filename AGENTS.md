@@ -37,6 +37,9 @@ appear next to it. `.gitignore` covers `/memdb`, `/memdb.exe`, `*.sqlite` — ne
   `reindex`, float32⇄BLOB, meta), `embed.go` (Ollama client, cosine, top-K, `queryPrefix`), or
   `extract.go` (jsonl→units, redaction, short-turn filter, mtime guards). A new harness source is
   **another function in `extract.go`**, not a new file or interface.
+- **`npm/` only ships the Go program.** The launcher picks a build and starts it: no features in JS, no
+  npm dependencies, no install scripts. Publish the tarball CI builds, never from Windows (it drops the
+  executable bit). The version lives in `package.json` only.
 - **Brute-force cosine search.** No ANN. sqlite-vec / ANN is deferred with trigger ~100k rows; don't
   add it speculatively.
 - **Raw `text` is always stored next to `vector`.** A model swap is `memdb reindex`, never a schema
