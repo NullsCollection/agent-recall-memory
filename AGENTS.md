@@ -9,10 +9,8 @@ disagree with a locked decision, surface it to the user rather than silently pic
 Phase gates (do not start Phase N+1 before N's gate passes):
 
 - Phase 0/1 — MET. Host backfill produced 253 rows; cross-repo search returned recognisable hits.
-- Phase 2 — `memdb eval` + golden harness implemented and unit-tested, but the actual **eval-and-tune
-  pass is host-only and not yet run** (no baseline score recorded in `golden.txt`). Treat any recall
-  claim as unverified until that pass happens. This is the gate Phase 5's auto-inject threshold
-  depends on.
+- Phase 2 — MET on 2026-08-11 (253 rows, 14 queries): 12/14 without the query prefix, 13/14 with it.
+  The numbers live in the local, gitignored `golden.txt`. `--short-turn` was not swept.
 - Phase 3 — MET (cold session recalled a real past decision, no permission prompt).
 - Phase 4 — code shipped (`--quiet`, `remember-this` skill); host install of the SessionStart hook +
   `memdb add` permission + the three host verifications remain.
@@ -85,7 +83,9 @@ Agents commonly wonder why a specific turn is missing or counts look low. From `
 Regex set lives in `extract.go`; surrounding prose must survive redaction (context is the valuable
 part). The pull path can leak a repo-A secret into a repo-B session — redact-in-place is mandatory.
 **If you add a pattern, add a fixture in `extract_test.go`** that proves both the redaction and the
-prose survival (`TestRedaction` is the model).
+prose survival (`TestRedactionTokenFormats` and `TestRedactionKeepsLookalikes` are the models; build
+fake keys at run time). Stored text goes through `cleanText`, which redacts **before** truncating: a
+secret cut at the cap no longer matches its pattern.
 
 ## Phase 5 (deferred — build only when the trigger has actually fired)
 

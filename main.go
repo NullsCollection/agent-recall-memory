@@ -209,7 +209,7 @@ func cmdAdd(args []string) error {
 	}
 	defer db.Close()
 
-	clean := redact(truncateRunes(text, maxUnitChars))
+	clean := cleanText(text)
 	vec, err := embedOne(clean)
 	if err != nil {
 		return err

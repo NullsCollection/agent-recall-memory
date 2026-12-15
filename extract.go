@@ -23,12 +23,19 @@ import (
 
 var redactionPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`sk-[A-Za-z0-9]{20,}`),
-	regexp.MustCompile(`ghp_[A-Za-z0-9]{36}`),
+	// Newer keys have dashes in the body. The vendor segment and \b are what
+	// keep kebab-case prose ("task-ant-design-…") from matching.
+	regexp.MustCompile(`\bsk-(ant|proj|svcacct|admin|or)-[A-Za-z0-9_-]{20,}`),
+	regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{36,}`),
 	regexp.MustCompile(`github_pat_[A-Za-z0-9_]+`),
-	regexp.MustCompile(`AKIA[0-9A-Z]{16}`),
+	regexp.MustCompile(`glpat-[A-Za-z0-9_-]{20,}`),
+	regexp.MustCompile(`npm_[A-Za-z0-9]{36}`),
+	regexp.MustCompile(`AIza[A-Za-z0-9_-]{35}`),
+	regexp.MustCompile(`\b[sr]k_(live|test)_[A-Za-z0-9]{16,}`),
+	regexp.MustCompile(`(AKIA|ASIA)[0-9A-Z]{16}`),
 	regexp.MustCompile(`xox[baprs]-[A-Za-z0-9-]+`),
-	regexp.MustCompile(`(?i)(postgres|mysql|mongodb)(\+srv)?://[^\s]*:[^\s]*@[^\s]+`),
-	regexp.MustCompile(`Bearer\s+[A-Za-z0-9._-]{20,}`),
+	regexp.MustCompile(`(?i)(postgres(ql)?|mysql|mariadb|mongodb|rediss?|amqps?)(\+[a-z0-9]+)?://[^\s]*:[^\s]*@[^\s]+`),
+	regexp.MustCompile(`(?i)Bearer\s+[A-Za-z0-9._-]{20,}`),
 	regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`),
 }
 
@@ -37,6 +44,12 @@ func redact(s string) string {
 		s = r.ReplaceAllString(s, "[REDACTED]")
 	}
 	return s
+}
+
+// cleanText is what every stored text goes through. Redact before truncating:
+// the patterns match whole secrets, so a key cut at the cap would slip past.
+func cleanText(s string) string {
+	return truncateRunes(redact(s), maxUnitChars)
 }
 
 // --- Turn-fusing thresholds (tuned in Phase 2) ---
@@ -255,7 +268,7 @@ func extractFile(path, sessionID string, shortTurnN int) ([]unit, error) {
 
 		units = append(units, unit{
 			ID:   sha256Hex(sessionID + ":" + curUser.uuid),
-			Text: redact(truncateRunes(fused, maxUnitChars)),
+			Text: cleanText(fused),
 			Cwd:  cwd,
 			Repo: repoOf(cwd),
 			TS:   curUser.ts,

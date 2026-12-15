@@ -80,6 +80,16 @@ func openDB() (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return nil, err
 	}
+	// Owner-only: the store is conversation history. SQLite would create it
+	// with the umask's mode (usually world-readable) and gives the -wal/-shm
+	// sidecars the same mode as the main file. The chmod tightens stores made
+	// before this; best effort, since some filesystems have no modes.
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	f.Close()
+	_ = os.Chmod(p, 0o600)
 	db, err := sql.Open("sqlite", p)
 	if err != nil {
 		return nil, err
