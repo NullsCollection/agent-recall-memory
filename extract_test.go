@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -81,6 +82,93 @@ func TestRedactionKeepsNonSecretsUntouched(t *testing.T) {
 	out := redact(in)
 	if out != in {
 		t.Errorf("non-secret text modified:\n in:  %q\n out: %q", in, out)
+	}
+}
+
+// TestRedactionTokenFormats covers the prefixed key formats in use today. Each
+// secret is built at run time so no key-shaped literal sits in the repo.
+func TestRedactionTokenFormats(t *testing.T) {
+	body := strings.Repeat("a1B2", 9) // 36 chars
+	for name, secret := range map[string]string{
+		"anthropic":        "sk-ant-api03-" + body + "-_" + body,
+		"openai project":   "sk-proj-" + body + "_" + body,
+		"openai service":   "sk-svcacct-" + body,
+		"openrouter":       "sk-or-v1-" + body,
+		"github oauth":     "gho_" + body,
+		"github server":    "ghs_" + body,
+		"github user":      "ghu_" + body,
+		"github refresh":   "ghr_" + body + body,
+		"gitlab":           "glpat-" + body[:20],
+		"npm":              "npm_" + body,
+		"google":           "AIza" + body[:35],
+		"stripe secret":    "sk_live_" + body[:24],
+		"stripe limited":   "rk_test_" + body[:24],
+		"aws temporary":    "ASIA" + strings.Repeat("A1B2", 4),
+		"postgresql url":   "postgresql://app:" + body + "@db.example.com:5432/app",
+		"postgres driver":  "postgresql+asyncpg://app:" + body + "@db.example.com/app",
+		"redis url":        "rediss://default:" + body + "@cache.example.com:6379",
+		"amqp url":         "amqps://app:" + body + "@mq.example.com/vhost",
+		"bearer lowercase": "bearer " + body,
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := redact("we set it to " + secret + " and then shipped")
+			if want := "we set it to [REDACTED] and then shipped"; got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// Words that merely look like a key prefix are prose and must survive.
+func TestRedactionKeepsLookalikes(t *testing.T) {
+	for _, in := range []string{
+		"rename task-ant-design-migration-follow-up-notes first",
+		"the disk-proj-backup-rotation-schedule-weekly job",
+		"use the npm_config_registry variable",
+		"see postgresql://localhost:5432/app for local dev",
+		"the bearer token expires after an hour",
+	} {
+		if got := redact(in); got != in {
+			t.Errorf("prose modified:\n in:  %q\n out: %q", in, got)
+		}
+	}
+}
+
+// A secret that straddles the length cap must not survive as a fragment: the
+// patterns only match whole secrets, so redaction has to run before the cut.
+func TestCleanTextRedactsAcrossCap(t *testing.T) {
+	pem := "-----BEGIN RSA PRIVATE KEY-----\n" + strings.Repeat("FAKEKEYBODY\n", 40) + "-----END RSA PRIVATE KEY-----"
+	got := cleanText(strings.Repeat("x", maxUnitChars-100) + pem)
+	if strings.Contains(got, "FAKEKEYBODY") {
+		t.Errorf("key body survived the cut: %q", got[len(got)-120:])
+	}
+	if n := len([]rune(got)); n > maxUnitChars {
+		t.Errorf("cleanText returned %d runes, cap is %d", n, maxUnitChars)
+	}
+}
+
+// The store holds conversation history, so other accounts on a shared machine
+// must not be able to read it. Windows has no mode bits to check.
+func TestStoreIsPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no unix mode bits on windows")
+	}
+	db, _ := tempHomeDB(t)
+	if err := metaSet(db, "k", "v"); err != nil { // forces the -wal sidecar
+		t.Fatal(err)
+	}
+	p, err := dbPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{p, p + "-wal"} {
+		info, err := os.Stat(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if perm := info.Mode().Perm(); perm != 0o600 {
+			t.Errorf("%s is %o, want 600", filepath.Base(f), perm)
+		}
 	}
 }
 

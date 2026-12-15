@@ -11,6 +11,9 @@ import (
 	"time"
 )
 
+// version is set from package.json by npm/build.mjs. Source builds say "dev".
+var version = "dev"
+
 // usage prints the CLI surface.
 func usage() {
 	fmt.Fprintln(os.Stderr, `memdb — agent memory
@@ -24,6 +27,7 @@ usage: memdb <command> [flags] -- <args>
   stats                                          row counts by repo / kind / model
   eval    [--golden golden.txt] [--top-k N] [--repo-boost F] [--query-prefix P]
                                                 run golden queries, print hit/miss + rank
+  version                                        print the version
 
 DB: ~/.claude/memdb.sqlite
 embeddings: `+embeddingModel+` (`+fmt.Sprintf("%d", embeddingDim)+`-dim, via Ollama at `+ollamaURL+`)`)
@@ -48,6 +52,9 @@ func main() {
 		err = cmdStats(os.Args[2:])
 	case "eval":
 		err = cmdEval(os.Args[2:])
+	case "-v", "--version", "version":
+		fmt.Println("memdb", version)
+		return
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -209,7 +216,7 @@ func cmdAdd(args []string) error {
 	}
 	defer db.Close()
 
-	clean := redact(truncateRunes(text, maxUnitChars))
+	clean := cleanText(text)
 	vec, err := embedOne(clean)
 	if err != nil {
 		return err

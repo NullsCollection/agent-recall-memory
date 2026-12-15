@@ -1,0 +1,46 @@
+{
+  "name": "agent-recall-memory",
+  "version": "0.1.0",
+  "description": "Long-term memory for Claude Code. Indexes your past sessions into a local SQLite file, so \"how did we solve this before?\" gets an answer, even from another repo. Runs on your machine with Ollama.",
+  "keywords": [
+    "claude-code",
+    "claude",
+    "ai-memory",
+    "agent-memory",
+    "semantic-search",
+    "embeddings",
+    "ollama",
+    "sqlite",
+    "cli"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NullsCollection/agent-recall-memory.git"
+  },
+  "bin": {
+    "memdb": "npm/memdb.js"
+  },
+  "files": [
+    "npm/memdb.js",
+    "npm/bin",
+    "skills"
+  ],
+  "os": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "cpu": [
+    "x64",
+    "arm64"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "node npm/build.mjs",
+    "prepack": "npm run build",
+    "prepublishOnly": "node npm/check-publish.mjs"
+  }
+}

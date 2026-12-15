@@ -1,189 +1,194 @@
 # memdb
 
-Long-term memory for coding agents. It indexes your past Claude Code sessions into a local SQLite
-store so that "how did we solve this before?" has an answer — including when the answer lives in a
-different repo.
+[![npm](https://img.shields.io/npm/v/agent-recall-memory)](https://www.npmjs.com/package/agent-recall-memory)
+[![CI](https://github.com/NullsCollection/agent-recall-memory/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NullsCollection/agent-recall-memory/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
+[![Claude Code](https://img.shields.io/badge/Claude_Code-Skills-blue)](skills)
 
-Everything runs on your machine. One binary, one dependency, no network on the read path beyond a
-local Ollama call.
+> **Let your AI remember what you already figured out.** memdb indexes your past Claude Code sessions, so "how did we
+> solve this before?" gets a real answer, even when the answer is in a different repo. It all runs on your machine.
+
+> 🆕 **0.1.0:** the first public release. See the [changelog](CHANGELOG.md).
+
+It's one small program, a SQLite file and a local [Ollama](https://ollama.com) model. No account, no cloud.
 
 ```
-~/.claude/projects/**/*.jsonl ──► memdb index ──┐
-                                                 ├──► ~/.claude/memdb.sqlite
-              "remember this" ──► memdb add  ────┘             │
-                                                               ▼
-                             recall skill ──► memdb search ──► top-K hits
+$ memdb search -- "how did we move the API into its own repo and keep the commits"
+
+shop-api · turn · 2026-11-18 · 0.6722
+  User: how should we split the api out of the monorepo without losing history?
+  Assistant: Use git subtree split. It keeps the full history of the folder and does not rewrite the main repo, so existing clones keep working.
+  Tools: Bash
 ```
 
-## The problem
-
-Every session starts cold. The decision you made three weeks ago in another repo — why you picked
-subtree over filter-repo, which auth approach you settled on, what the fix for that build error
-actually was — is sitting in a JSONL file on disk that nothing ever reads again.
-
-`memdb` reads them.
+The question and the answer use different words. memdb matches by meaning.
 
 ## How it works
 
-Each user turn is fused with the assistant's reply and the *names* of the tools it called (never
-tool output) into one semantic unit:
+```mermaid
+flowchart TB
+    you(["You: 'how did we split the monorepo last time?'"])
+    claude["Claude Code"]
+    sessions["Past sessions<br/>~/.claude/projects"]
+    you --> claude
 
+    subgraph memdb["memdb"]
+        index["<b>index</b><br/>pairs questions with answers,<br/>takes out secrets"]
+        add["<b>add</b><br/>saves one fact"]
+        search["<b>search</b><br/>finds the closest matches"]
+    end
+
+    ollama["Ollama<br/>qwen3-embedding:0.6b"]
+    db[("~/.claude/memdb.sqlite")]
+
+    sessions -->|"at session start"| index
+    claude -->|"remember-this skill"| add
+    claude -->|"recall-memory skill"| search
+    index --> db
+    add --> db
+    db --> search
+    index -.-> ollama
+    add -.-> ollama
+    search -.-> ollama
+    search -->|"top matches, with repo and date"| claude
 ```
-User: how did we split the monorepo?
-Assistant: The split is done: local branch `api-history` now holds the API's full history...
-Tools: Bash, Read
-```
 
-Units get embedded with a local Ollama model, stored next to their raw text, and searched with a
-brute-force cosine scan. At a few hundred rows that's sub-millisecond, so there's no ANN index to
-maintain — and because the raw text is always kept, changing the embedding model is `memdb reindex`
-rather than a schema migration.
+1. **Index.** Each thing you asked is stored together with the reply and the *names* of the tools used. Tool output is
+   never stored. Short replies like "ok" or "yes, do that" get the message before them too, so you keep the decision
+   and not just the "ok".
+2. **Embed.** Ollama turns each piece into a vector, on your machine.
+3. **Search.** Your question becomes a vector too, and memdb returns the closest pieces. Each one shows its repo and date.
 
-Short turns ("ok", "yes, do that", "A") borrow the preceding assistant message, so the *decision*
-being approved survives instead of a memory that just says "ok".
+## Setup
 
-## Install
+You need Node 18+ and [Ollama](https://ollama.com) running.
 
-**Prerequisites:** Go 1.25+, and [Ollama](https://ollama.com) running with the embedding model:
+**1. Get the model** (about 640 MB):
 
-```bash
+```sh
 ollama pull qwen3-embedding:0.6b
 ```
 
-Then:
+**2. Install memdb:**
 
-```bash
-git clone https://github.com/NullsCollection/agent-recall-memory.git
-cd agent-recall-memory
-go install ./...
+```sh
+npm install -g agent-recall-memory
 ```
 
-The binary lands in `$GOPATH/bin` (`%USERPROFILE%\go\bin` on Windows) — make sure that's on your
-PATH. The database is created at `~/.claude/memdb.sqlite` on first run.
+The package is called `agent-recall-memory`, the command is `memdb`. It has builds for Windows, macOS and Linux
+(x64 and arm64). To build it yourself with Go instead, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Usage
+**3. Index your history.** The first run can take a few minutes:
 
-```
-memdb index [--force] [--quiet]              walk sessions, embed, upsert (idempotent)
-memdb add [--cwd .] -- <text>                store a manual memory
-memdb search [--top-k 5] [--cwd .] [--json] -- <query>
-memdb reindex [--force]                      re-embed stored text on the current model
-memdb stats                                  row counts by repo / kind / model
-memdb eval [--golden golden.txt]             run golden queries, print hit/miss + rank
-```
-
-First backfill — watch this one, it takes a few minutes:
-
-```bash
-memdb index --force
+```sh
+memdb index
 memdb stats
-memdb search -- "why did we pick that auth approach"
 ```
 
-Each hit prints `repo · kind · date · score` followed by the text, so you always know which project
-a memory came from.
+**4. Add the skills to Claude Code** (use Git Bash on Windows):
 
-### Indexing rules
+```sh
+mkdir -p ~/.claude/skills
+cp -r "$(npm root -g)/agent-recall-memory/skills/"* ~/.claude/skills/
+```
 
-- Files modified in the last **24 hours** are skipped — a live session is still being written to.
-- Files older than the last successful index are skipped unless `--force`.
-- Harness noise (`<command-name>`, `<system-reminder>`, `Caveat:` blocks) is dropped.
-- Tool *output* is never indexed. Tool names are.
-- Row ids are `sha256(sessionID + entryUUID)`, so re-indexing is an idempotent upsert.
+| Skill | When it runs |
+|---|---|
+| `recall-memory` | "remember when we…", "like last time", "did we already decide…" |
+| `remember-this` | "remember this", "note this for later" |
 
-### Secrets
+**5. Keep it up to date.** Add this to `~/.claude/settings.json`. It indexes in the background at every session start,
+and lets Claude search and save without asking each time:
 
-Redaction runs at ingest, never on the read path — cross-repo recall means a secret from repo A
-could otherwise surface in a repo B session. API keys, GitHub tokens, AWS keys, Slack tokens,
-database URLs with inline credentials, bearer tokens, and PEM private keys are replaced with
-`[REDACTED]`.
-
-Surrounding prose is deliberately preserved, because the context is the part worth keeping. This is
-a best-effort net over realistic cases, not a guarantee — the database is local-only either way.
-
-## Integrations
-
-**Claude Code** — two skills in `skills/`, copied to `~/.claude/skills/`:
-
-| Skill | Wraps | Fires on |
-|---|---|---|
-| `recall-memory` | `memdb search` | "remember when we…", "like last time", "did we already decide…" |
-| `remember-this` | `memdb add` | "remember this", "note this for later" |
-
-Indexing runs itself via a `SessionStart` hook in `~/.claude/settings.json`, detached so it never
-blocks the prompt:
-
-```jsonc
+```json
 {
   "permissions": {
     "allow": ["Bash(memdb search:*)", "Bash(memdb add:*)"]
   },
   "hooks": {
     "SessionStart": [
-      { "type": "command", "command": "MSYS_NO_PATHCONV=1 cmd /c start /b memdb index --quiet >/dev/null 2>&1" }
+      {
+        "hooks": [
+          { "type": "command", "command": "memdb index --quiet >/dev/null 2>&1 &" }
+        ]
+      }
     ]
   }
 }
 ```
 
-Keep the whole line. Claude Code runs hooks through Git Bash on Windows: without `MSYS_NO_PATHCONV=1`,
-`/c` gets rewritten to a path and `cmd` opens a shell instead of running `memdb`. Without the
-redirect, the session start waits on the run and its output lands in the conversation.
+**On Windows**, use this `command` instead:
 
-Under `--quiet` the indexer fails silently if Ollama is down — the next session start retries.
-The failure is still recorded: `memdb stats` shows `last_error` and prints a `WARNING:` when the
-last run failed or nothing has been indexed for 7+ days. Check it now and then — Claude Code
-deletes transcripts after `cleanupPeriodDays` (default 30), so a stalled indexer loses history.
-Search, by contrast, fails loudly with an actionable message, because a silent failure there would
-look like "no memories" instead of "no Ollama".
+```json
+"MSYS_NO_PATHCONV=1 cmd /c start /b memdb index --quiet >/dev/null 2>&1"
+```
 
-**opencode** — no plugin needed, just a note in `~/.config/opencode/AGENTS.md` telling it to run
-`memdb search --top-k 5 -- "<query>"`. Memories are produced on the Claude Code side; anything that
-can run a shell command can read them.
+Keep the whole line. Without the first part Git Bash breaks `/c`, and without the last part the session waits for the
+indexing to finish.
+
+**Other AI tools** can search too, if they can run a shell command. Tell them in their instructions file to run
+`memdb search --top-k 5 -- "<question>"`. Only Claude Code sessions get indexed.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `memdb index` | Indexes new sessions. `--force` goes through all of them again |
+| `memdb search -- <question>` | Finds the closest matches. `--top-k 5`, `--json` |
+| `memdb add -- <text>` | Saves one fact or decision |
+| `memdb stats` | Shows what's stored, and warns when indexing stopped working |
+| `memdb reindex` | Re-embeds the stored text after a model change |
+| `memdb eval` | Scores search against your own questions |
+| `memdb version` | Prints the version |
+
+Good to know:
+
+- **Today's sessions aren't there yet.** Sessions touched in the last 24 hours are skipped, since they may still be going.
+- **Run `memdb stats` now and then.** Claude Code deletes old sessions (after 30 days by default). Background indexing
+  stays quiet when it fails, for example when Ollama isn't running, and `stats` is where you see it.
+- **Indexing twice is safe.** It updates rows instead of adding copies, and skips what hasn't changed.
+- **Hits from the repo you're in** get a small boost. Other repos still show up.
+
+## Privacy
+
+- **It runs on your machine.** memdb talks only to Ollama at `localhost:11434`. No telemetry, no account.
+- **The AI sees search hits.** They go into your conversation, so your AI client sends them to its model. A hit can come
+  from any repo you've worked in.
+- **Secrets are replaced with `[REDACTED]` before anything is stored:** keys from Anthropic, OpenAI, OpenRouter, GitHub,
+  GitLab, npm, Google, Stripe, AWS and Slack, bearer tokens, private keys, and database URLs with a password in them.
+- **That's best effort, not a promise.** It knows key formats. A password typed as a normal word gets stored.
+- **The database isn't encrypted.** On macOS and Linux only your user can read it. To wipe everything, delete
+  `~/.claude/memdb.sqlite` and the `-wal` and `-shm` files next to it.
 
 ## Tuning
 
-Retrieval quality is a number, not a vibe. Copy `golden.example.txt` to `golden.txt`, fill it with
-your own `query ||| expected-substring` pairs, and run:
+`memdb eval` tells you if a change made search better or worse. Copy `golden.example.txt` to `golden.txt`, fill in your
+own `question ||| text the answer should contain` lines, and run it:
 
-```bash
+```sh
 memdb eval
 ```
 
-You get HIT/MISS with rank per query, a summary score, and the raw-cosine spread of good hits.
-Then change one knob at a time — `--top-k`, `--repo-boost`, `--query-prefix`, `--short-turn` — and
-re-run.
+You get a hit or miss for each question, its rank, and a total. Then change one thing at a time (`--top-k`,
+`--repo-boost`, `--query-prefix`) and run it again.
 
-The one rule that matters: **pick the target memories by browsing the store, not by searching it.**
-If you choose them by searching, you're only proving that search finds what search already found.
+Pick the answers by browsing the store, not by searching it. Otherwise you only prove that search finds what it
+already found.
 
-On the reference corpus (253 units across 21 repos) the tuned configuration scores **13/14, mean
-rank 1.8**. The single biggest win was the model's retrieval instruction prefix on queries
-(+1 hit); the same-repo score boost turned out to *cost* accuracy on a cross-repo query set and was
-left at its minimum.
+On the author's own history (253 pieces across 21 repos) it finds **13 of 14**, at rank 1.8 on average. That's one
+person's data and a small test, so check it on yours.
 
-## Design notes
+## Limits
 
-- **SQLite + brute-force cosine**, not a vector database. At this corpus size a linear scan is
-  faster than the index lookup would be, and there's nothing to operate.
-- **One dependency:** `modernc.org/sqlite` — pure Go, no cgo, so cross-compiling stays trivial.
-- **Four source files**, and the discipline to keep it there: `main.go` (dispatch, eval, stats),
-  `store.go` (schema, upsert, load), `embed.go` (Ollama client, cosine, top-K), `extract.go`
-  (JSONL → units, redaction).
-- **Adding another agent harness is another function, not an interface.** Only extraction is
-  harness-specific; the store is the protocol.
+- It's been used day to day on Windows. CI runs the tests on Linux, macOS and Windows.
+- Resumed sessions can show up twice in the results.
+- Sessions that ran inside a container aren't indexed, because their files aren't in your home folder.
+- Search compares against every row, so it isn't built for millions of them.
 
-## Status and limitations
+## Development
 
-Working and in daily use. Known edges:
-
-- Developed on Windows. The Go core is cross-platform; the `SessionStart` hook command above is
-  Windows-specific and needs the POSIX equivalent elsewhere.
-- Resumed sessions can produce duplicate rows, which eat top-K slots.
-- Changing `--short-turn` and re-indexing leaves behind rows the new threshold would drop; a clean
-  sweep needs the store rebuilt from empty.
-- Sessions running inside a container aren't visible to the host indexer.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the commands, the code layout and the rules.
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).

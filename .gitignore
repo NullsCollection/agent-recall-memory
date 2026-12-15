@@ -8,6 +8,10 @@
 /memdb.exe
 /memdb_*.exe
 
+# npm package output (`npm pack` rebuilds it)
+/npm/bin/
+/*.tgz
+
 # local SQLite databases — never commit
 *.sqlite
 *.sqlite-*
